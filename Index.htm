@@ -1,0 +1,213 @@
+
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GPS Agricole 24 m</title>
+<style>
+body {
+  margin:0;
+  background:#101820;
+  color:white;
+  font-family:Arial;
+  text-align:center;
+}
+header {
+  background:#263b2b;
+  padding:18px;
+  font-size:23px;
+  font-weight:bold;
+}
+button {
+  padding:14px;
+  margin:6px;
+  border:0;
+  border-radius:9px;
+  font-size:17px;
+  background:#4caf50;
+  color:white;
+}
+.info {
+  background:#263238;
+  padding:15px;
+  margin:12px;
+  border-radius:12px;
+}
+#deviation {
+  font-size:28px;
+  font-weight:bold;
+}
+.lights {
+  display:flex;
+  justify-content:center;
+  gap:9px;
+  margin:25px 5px;
+}
+.light {
+  width:35px;
+  height:35px;
+  border-radius:50%;
+  background:#444;
+}
+.active {background:#ffdf00;}
+.center {background:#20df55;}
+input {
+  width:65px;
+  padding:8px;
+  font-size:18px;
+}
+</style>
+</head>
+<body>
+
+<header>🚜 GPS AGRICOLE 24 M</header>
+
+<div class="info">
+  Largeur du pulvérisateur :
+  <input id="width" type="number" value="24">
+  mètres
+</div>
+
+<div class="info">
+  <h2>Barre lumineuse</h2>
+  <div class="lights" id="lights">
+    <div class="light"></div>
+    <div class="light"></div>
+    <div class="light"></div>
+    <div class="light center"></div>
+    <div class="light"></div>
+    <div class="light"></div>
+    <div class="light"></div>
+  </div>
+  <div id="deviation">En attente du GPS</div>
+  <p id="direction">Active le GPS</p>
+</div>
+
+<div class="info">
+  <h3>Position GPS</h3>
+  <div id="position">Non connecté</div>
+  <div id="accuracy"></div>
+</div>
+
+<button onclick="startGPS()">📍 Démarrer GPS</button>
+<br>
+<button onclick="setA()">Définir A</button>
+<button onclick="setB()">Définir B</button>
+<br>
+<button onclick="savePass()">Mémoriser passage</button>
+<button onclick="newAB()">Nouvelle ligne AB</button>
+
+<div class="info">
+  <h3>Mes passages</h3>
+  <div id="passes">0 passage mémorisé</div>
+</div>
+
+<script>
+let gps = null;
+let A = null;
+let B = null;
+let x = 0;
+let saved = JSON.parse(localStorage.getItem("passes") || "[]");
+
+function startGPS() {
+  if (!navigator.geolocation) {
+    alert("GPS non disponible");
+    return;
+  }
+  navigator.geolocation.watchPosition(
+    p => {
+      gps = {
+        lat:p.coords.latitude,
+        lon:p.coords.longitude,
+        accuracy:p.coords.accuracy
+      };
+      document.getElementById("position").innerText =
+        gps.lat.toFixed(6)+" / "+gps.lon.toFixed(6);
+      document.getElementById("accuracy").innerText =
+        "Précision annoncée : "+gps.accuracy.toFixed(1)+" m";
+      guide();
+    },
+    e => alert("Impossible d'obtenir le GPS : "+e.message),
+    {enableHighAccuracy:true,maximumAge:1000,timeout:15000}
+  );
+}
+
+function setA() {
+  if(!gps) return alert("Démarre le GPS d'abord");
+  A={lat:gps.lat,lon:gps.lon};
+  alert("Point A enregistré");
+}
+
+function setB() {
+  if(!gps) return alert("Démarre le GPS d'abord");
+  if(!A) return alert("Définis d'abord le point A");
+  B={lat:gps.lat,lon:gps.lon};
+  alert("Point B enregistré. Ligne AB créée !");
+}
+
+function guide() {
+  if(!A || !B || !gps) return;
+
+  const r=6371000;
+  const lat0=A.lat*Math.PI/180;
+  const dx=(gps.lon-A.lon)*Math.PI/180*r*Math.cos(lat0);
+  const dy=(gps.lat-A.lat)*Math.PI/180*r;
+  const bx=(B.lon-A.lon)*Math.PI/180*r*Math.cos(lat0);
+  const by=(B.lat-A.lat)*Math.PI/180*r;
+
+  const length=Math.hypot(bx,by);
+  if(length<2) return;
+
+  x=(bx*dy-by*dx)/length;
+
+  const width=Number(document.getElementById("width").value)||24;
+  const pass=Math.round(x/width);
+  const deviation=x-pass*width;
+
+  document.getElementById("deviation").innerText =
+    Math.abs(deviation).toFixed(2)+" m";
+
+  document.getElementById("direction").innerText =
+    deviation>0.1 ? "Décalage à gauche" :
+    deviation< -0.1 ? "Décalage à droite" : "Dans l'axe";
+
+  const lights=document.querySelectorAll(".light");
+  lights.forEach((l,i)=> {
+    l.className="light";
+    const d=deviation;
+    const index=Math.max(0,Math.min(6,3+Math.round(d/1.5)));
+    if(i===index) l.classList.add("active");
+    if(i===3 && Math.abs(d)<0.25) l.classList.add("center");
+  });
+}
+
+function savePass() {
+  if(!A || !B) return alert("Crée d'abord une ligne AB");
+  const width=Number(document.getElementById("width").value)||24;
+  saved.push({
+    number:saved.length+1,
+    date:new Date().toLocaleString("fr-FR"),
+    offset:Math.round(x/width)*width
+  });
+  localStorage.setItem("passes",JSON.stringify(saved));
+  showPasses();
+}
+
+function showPasses() {
+  document.getElementById("passes").innerHTML =
+    saved.map(p=>"Passage "+p.number+" : "+p.date).join("<br>") ||
+    "0 passage mémorisé";
+}
+
+function newAB() {
+  A=null;
+  B=null;
+  alert("Nouvelle ligne AB : définis le point A puis le point B");
+}
+
+showPasses();
+</script>
+</body>
+  </html>
+  
